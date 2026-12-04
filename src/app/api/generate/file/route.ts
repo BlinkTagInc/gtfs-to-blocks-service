@@ -1,118 +1,52 @@
-import { randomUUID } from 'node:crypto';
-import { createReadStream, statSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-
-import { NextResponse } from 'next/server';
 import { track } from '@vercel/analytics/server';
-import gtfsToBlocks from 'gtfs-to-blocks';
 import { temporaryDirectory } from 'tempy';
+import {
+  generateBlocksResponse,
+  generationError,
+  parseOptions,
+} from '../../../../lib/generate-blocks.ts';
 
-export const maxDuration = 300; // 5 minutes
+export const runtime = 'nodejs';
+export const maxDuration = 300;
 
 export const POST = async (request: Request) => {
-  const formData = await request.formData();
-  const file = formData.get('file');
-
-  if (!file) {
-    return NextResponse.json(
-      {
-        error: 'No files received',
-        success: false,
-      },
-      { status: 400 },
-    );
-  }
-
-  const buffer = Buffer.from(await (file as Blob).arrayBuffer());
-
-  // Replace spaces in the file name with underscores
-  const filename = (file as File).name.replaceAll(' ', '_');
-
+  let tempDir: string | undefined;
   try {
-    // Write file to temporary directory
-    const tempDir = temporaryDirectory();
-    const gtfsPath = join(tempDir, filename);
-
-    await writeFile(gtfsPath, buffer);
-
-    const options = formData.get('options');
-
-    let parsedOptions;
-    if (options) {
+    const formData = await request.formData();
+    const file = formData.get('file');
+    if (!(file instanceof File)) {
+      throw new Error('No files received');
+    }
+    const rawOptions = formData.get('options');
+    let value: unknown;
+    if (rawOptions !== null && rawOptions !== '') {
+      if (typeof rawOptions !== 'string') {
+        throw new Error('Invalid options JSON');
+      }
       try {
-        parsedOptions = JSON.parse(options as string);
-      } catch (error) {
-        console.error(error);
-
-        return NextResponse.json(
-          {
-            error: 'Invalid options JSON',
-            success: false,
-          },
-          { status: 400 },
-        );
+        value = JSON.parse(rawOptions);
+      } catch {
+        throw new Error('Invalid options JSON');
       }
     }
-
-    const buildId = randomUUID();
-    const outputPath = await gtfsToBlocks({
-      ...parsedOptions,
-      agencies: [
-        {
-          sourceId: buildId,
-          path: gtfsPath,
-        },
-      ],
-      outputPath: join(tempDir, buildId),
-      sqlitePath: ':memory:',
-      skipImport: false,
-      logFunction: () => {},
-    });
-
-    const fileStats = statSync(outputPath);
-    const fileStream = createReadStream(outputPath);
-
-    return new NextResponse(
-      new ReadableStream({
-        async start(controller) {
-          fileStream.on('data', (chunk) => {
-            controller.enqueue(chunk); // Send chunks to the stream
-          });
-
-          fileStream.on('end', async () => {
-            controller.close(); // Close the stream when done
-            // Delete the file after streaming has finished
-            try {
-              await track('GTFS Uploaded');
-              await rm(tempDir, { recursive: true });
-            } catch (error) {
-              console.error('Error deleting file:', error);
-            }
-          });
-
-          fileStream.on('error', (err) => {
-            console.error('Error reading file:', err);
-            controller.error(err); // Handle any read errors
-          });
-        },
-      }),
-      {
-        headers: {
-          'Content-Type': 'text/csv',
-          'Content-Disposition': `attachment; filename="blocks-${parsedOptions?.date}.csv"`,
-          'Content-Length': fileStats.size.toString(), // Set the content length
-        },
+    const options = parseOptions(value);
+    tempDir = temporaryDirectory();
+    const gtfsPath = join(tempDir, 'feed.zip');
+    await writeFile(gtfsPath, Buffer.from(await file.arrayBuffer()));
+    return await generateBlocksResponse(
+      { path: gtfsPath },
+      options,
+      tempDir,
+      async () => {
+        await track('GTFS Uploaded');
       },
     );
   } catch (error) {
-    console.error('Error occurred ', error);
-    return NextResponse.json(
-      {
-        error: 'Unable to process GTFS',
-        success: false,
-      },
-      { status: 400 },
-    );
+    if (tempDir) {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+    return generationError(error);
   }
 };

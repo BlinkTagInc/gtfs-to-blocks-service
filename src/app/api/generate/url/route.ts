@@ -1,93 +1,40 @@
-import { randomUUID } from 'node:crypto';
-import { createReadStream, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
-
-import { NextResponse } from 'next/server';
 import { track } from '@vercel/analytics/server';
-import gtfsToBlocks from 'gtfs-to-blocks';
 import { temporaryDirectory } from 'tempy';
+import {
+  generateBlocksResponse,
+  generationError,
+  parseOptions,
+} from '../../../../lib/generate-blocks.ts';
 
-export const maxDuration = 300; // 5 minutes
+export const runtime = 'nodejs';
+export const maxDuration = 300;
 
 export const POST = async (request: Request) => {
-  const body = await request.json();
-  const gtfsUrl = body.url;
-  const options = body.options;
-
-  if (!gtfsUrl) {
-    return NextResponse.json(
-      {
-        error: 'Missing URL',
-        success: false,
-      },
-      { status: 400 },
-    );
-  }
-
+  let tempDir: string | undefined;
   try {
-    const tempDir = temporaryDirectory();
-    const buildId = randomUUID();
-    const outputPath = await gtfsToBlocks({
-      ...(options || {}),
-      agencies: [
-        {
-          sourceId: buildId,
-          url: gtfsUrl,
-        },
-      ],
-      outputPath: join(tempDir, buildId),
-      sqlitePath: ':memory:',
-      skipImport: false,
-      logFunction: () => {},
-    });
-
-    const fileStats = statSync(outputPath);
-    const fileStream = createReadStream(outputPath);
-
-    return new NextResponse(
-      new ReadableStream({
-        async start(controller) {
-          fileStream.on('data', (chunk) => {
-            controller.enqueue(chunk); // Send chunks to the stream
-          });
-
-          fileStream.on('end', async () => {
-            controller.close(); // Close the stream when done
-            // Delete the file after streaming has finished
-            try {
-              await track('GTFS Uploaded', {
-                url: gtfsUrl,
-              });
-              await rm(tempDir, { recursive: true });
-            } catch (error) {
-              console.error('Error deleting file:', error);
-            }
-          });
-
-          fileStream.on('error', (err) => {
-            console.error('Error reading file:', err);
-            controller.error(err); // Handle any read errors
-          });
-        },
-      }),
-      {
-        headers: {
-          'Content-Type': 'text/csv',
-          'Content-Disposition': `attachment; filename="blocks-${options?.date}.csv"`,
-          'Content-Length': fileStats.size.toString(), /// Set the content length
-        },
+    const body = await request.json();
+    if (!body || typeof body.url !== 'string' || !body.url.trim()) {
+      throw new Error('Missing URL');
+    }
+    const url = new URL(body.url);
+    if (!['http:', 'https:'].includes(url.protocol)) {
+      throw new Error('GTFS URL must use HTTP or HTTPS');
+    }
+    const options = parseOptions(body.options);
+    tempDir = temporaryDirectory();
+    return await generateBlocksResponse(
+      { url: url.href },
+      options,
+      tempDir,
+      async () => {
+        await track('GTFS Uploaded', { url: url.href });
       },
     );
   } catch (error) {
-    console.error(error);
-
-    return NextResponse.json(
-      {
-        error: 'Unable to process GTFS',
-        success: false,
-      },
-      { status: 400 },
-    );
+    if (tempDir) {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+    return generationError(error);
   }
 };

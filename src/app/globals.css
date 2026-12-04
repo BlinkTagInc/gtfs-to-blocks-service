@@ -80,16 +80,18 @@ input {
   @apply border border-gray-300 rounded-sm p-2;
 }
 
-button, .btn {
+button,
+.btn {
   @apply bg-[#3230AD] text-white px-4 py-2 h-[42px] rounded-sm;
 }
 
-button:hover, .btn:hover {
+button:hover,
+.btn:hover {
   @apply bg-[#1E1C7D] text-white no-underline;
 }
 
-
-button.no-style, .btn.no-style {
+button.no-style,
+.btn.no-style {
   @apply bg-transparent text-[#3230AD] no-underline h-auto p-0;
 }
 

@@ -1,8 +1,15 @@
-const SuccessMessage = ({ clear }: { clear: () => void }) => {
+const SuccessMessage = ({
+  clear,
+  filename,
+}: {
+  clear: () => void;
+  filename: string;
+}) => {
   return (
     <div className="flex flex-col items-center justify-center h-full p-6">
       <div className="flex items-center justify-center w-16 h-16 bg-green-100 rounded-full">
         <svg
+          aria-hidden="true"
           className="w-12 h-12 text-green-600"
           fill="none"
           stroke="currentColor"
@@ -19,12 +26,12 @@ const SuccessMessage = ({ clear }: { clear: () => void }) => {
       </div>
       <h1 className="mt-4 text-2xl font-bold text-green-700">Success!</h1>
       <p className="mt-2 text-gray-600">
-        Blocks CSV were generated and downloaded successfully.
+        Blocks CSV was generated and downloaded successfully.
       </p>
       <p className="mt-1 text-sm text-gray-600">
-        Look for <code>blocks-YYYYMMDD.csv</code> in your downloads folder.
+        Look for <code>{filename}</code> in your downloads folder.
       </p>
-      <button className="mt-2" onClick={() => clear()}>
+      <button type="button" className="mt-2" onClick={clear}>
         Generate More
       </button>
     </div>

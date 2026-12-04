@@ -1,37 +1,47 @@
 'use client';
 
-import { useState, useCallback } from 'react';
-import { ToastContainer, toast } from 'react-toastify';
-import { useDropzone, FileRejection } from 'react-dropzone';
 import type { BlocksConfig } from 'gtfs-to-blocks';
+import { useCallback, useState } from 'react';
+import { type FileRejection, useDropzone } from 'react-dropzone';
+import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
 import { Loading } from './Loading';
-import SuccessMessage from './SuccessMessage';
 import { OptionsEditor } from './OptionsEditor';
+import SuccessMessage from './SuccessMessage';
 
-const defaultOptions = {
-  date: new Date().toISOString().split('T')[0].replace(/-/g, ''),
-  ignoreDuplicates: false,
-  includeDeadheads: true,
-  timeFormat: 'HH:mm:ss',
-} satisfies BlocksConfig;
+const defaultOptions = () => {
+  const date = new Date();
+  return {
+    export: {
+      serviceDate: Number(
+        `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`,
+      ),
+      deadheads: true,
+    },
+  } satisfies BlocksConfig;
+};
 
 const UploadForm = () => {
   const [url, setUrl] = useState('');
-  const [options, setOptions] = useState(
-    JSON.stringify(defaultOptions, null, 2),
+  const [options, setOptions] = useState(() =>
+    JSON.stringify(defaultOptions(), null, 2),
   );
   const [showOptionsEditor, setShowOptionsEditor] = useState(false);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [downloadFilename, setDownloadFilename] = useState('blocks.csv');
 
-  const downloadResponse = async (response: Response) => {
+  const downloadResponse = useCallback(async (response: Response) => {
     // Convert response to a Blob
 
     const blob = await response.blob();
 
-    const parsedOptions = JSON.parse(options);
+    const filename =
+      response.headers
+        .get('Content-Disposition')
+        ?.match(/filename="([^"]+)"/)?.[1] ?? 'blocks.csv';
+    setDownloadFilename(filename);
 
     // Create a temporary URL for the blob
     const url = window.URL.createObjectURL(blob);
@@ -39,14 +49,16 @@ const UploadForm = () => {
     // Create a link element and trigger a download
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `blocks-${parsedOptions?.date}.csv`);
+    link.setAttribute('download', filename);
     document.body.appendChild(link);
     link.click(); // Trigger the download
     document.body.removeChild(link); // Clean up
 
     // Revoke the object URL to free up memory
     window.URL.revokeObjectURL(url);
-  };
+    setSuccess(true);
+    setUrl('');
+  }, []);
 
   const onDrop = useCallback(
     async (acceptedFiles: File[], rejectedFiles: FileRejection[]) => {
@@ -74,7 +86,7 @@ const UploadForm = () => {
       const formData = new FormData();
       formData.append('file', file);
 
-      let parsedOptions;
+      let parsedOptions: unknown;
       if (options) {
         try {
           parsedOptions = JSON.parse(options);
@@ -88,7 +100,7 @@ const UploadForm = () => {
         }
       }
 
-      formData.append('options', JSON.stringify(parsedOptions));
+      formData.append('options', JSON.stringify(parsedOptions ?? {}));
 
       setLoading(true);
 
@@ -109,7 +121,6 @@ const UploadForm = () => {
           );
         } else {
           await downloadResponse(response);
-          csvGenerationSuccess();
         }
 
         setLoading(false);
@@ -134,16 +145,14 @@ const UploadForm = () => {
     maxFiles: 1,
   });
 
-  const csvGenerationSuccess = () => {
-    setSuccess(true);
-    setUrl('');
-  };
-
   return (
     <>
       <h2 className="text-center">Generate CSV of blocks from GTFS</h2>
       {success ? (
-        <SuccessMessage clear={() => setSuccess(false)} />
+        <SuccessMessage
+          filename={downloadFilename}
+          clear={() => setSuccess(false)}
+        />
       ) : loading ? (
         <Loading url={url} />
       ) : (
@@ -158,7 +167,7 @@ const UploadForm = () => {
                 return;
               }
 
-              let parsedOptions;
+              let parsedOptions: unknown;
               if (options) {
                 try {
                   parsedOptions = JSON.parse(options);
@@ -195,7 +204,6 @@ const UploadForm = () => {
                   );
                 } else {
                   await downloadResponse(response);
-                  csvGenerationSuccess();
                 }
 
                 setLoading(false);
@@ -238,6 +246,7 @@ const UploadForm = () => {
               <div className="flex flex-col items-center justify-center pt-5 pb-6">
                 <input {...getInputProps()} />
                 <svg
+                  aria-hidden="true"
                   className="w-10 h-10 mb-3 text-gray-400"
                   fill="none"
                   stroke="currentColor"

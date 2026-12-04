@@ -13,7 +13,7 @@ export default function Home() {
             alt="GTFS-to-blocks Logo"
             width={180}
             height={180}
-            priority
+            preload
           />
         </div>
         <div className="card my-6 max-w-[650px]">
@@ -25,8 +25,10 @@ export default function Home() {
           <div className="flex flex-row gap-6 mb-8">
             <div className="shrink-0 text-8xl">🚆</div>
             <div>
-              GTFS-to-blocks exports all trip segments sorted by block_id and
-              their departure times from a GTFS file.
+              GTFS-to-blocks exports trip segments for a selected service date
+              as CSV, grouped by source and block, then sorted by departure
+              time. The CSV includes Source ID and Service ID, and preserves
+              times beyond midnight such as 25:10:00.
             </div>
           </div>
 
